@@ -53,8 +53,6 @@ export function VenueIndex() {
     window.location.href = `/venue/${data.id}`;
   }
 
-  const blocked = matches.some((match) => match.claimed);
-
   return (
     <main className="stack">
       <div>
@@ -96,22 +94,18 @@ export function VenueIndex() {
                 <span className="badge">{match.claimed ? "Claimed" : "Unclaimed"}</span>
               </p>
             ))}
-            {blocked ? (
-              <p className="error">A claimed venue already matches, so a duplicate cannot be created.</p>
-            ) : (
-              <label className="row">
-                <input
-                  type="checkbox"
-                  checked={confirmDifferent}
-                  onChange={(event) => setConfirmDifferent(event.target.checked)}
-                />
-                This is a different venue
-              </label>
-            )}
+            <label className="row">
+              <input
+                type="checkbox"
+                checked={confirmDifferent}
+                onChange={(event) => setConfirmDifferent(event.target.checked)}
+              />
+              This is a different venue
+            </label>
           </div>
         ) : null}
         {error ? <p className="error">{error}</p> : null}
-        <button type="submit" disabled={blocked || (matches.length > 0 && !confirmDifferent)}>
+        <button type="submit" disabled={matches.length > 0 && !confirmDifferent}>
           Create venue
         </button>
       </form>

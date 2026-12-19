@@ -257,13 +257,6 @@ export async function createArtist(input: {
   const name = cleanText(input.name, 80);
   if (name.length < 2) throw new CatalogError(400, "Enter an artist name.");
   const matches = await similarArtists(name);
-  const claimed = matches.filter((row) => row.claimed_by);
-  if (claimed.length > 0) {
-    throw new CatalogError(409, "A claimed artist already uses a similar name.", {
-      matches: claimed.map(publicArtist),
-      blocked: true,
-    });
-  }
   if (matches.length > 0 && !input.confirmDifferent) {
     throw new CatalogError(409, "An unclaimed artist with a similar name already exists.", {
       matches: matches.map(publicArtist),
@@ -291,13 +284,6 @@ export async function createVenue(input: {
   if (name.length < 2) throw new CatalogError(400, "Enter a venue name.");
   if (address.length < 5) throw new CatalogError(400, "Enter a venue address.");
   const matches = await similarVenues(name, address);
-  const claimed = matches.filter((row) => row.claimed_by);
-  if (claimed.length > 0) {
-    throw new CatalogError(409, "A claimed venue already uses a similar name or address.", {
-      matches: claimed.map(publicVenue),
-      blocked: true,
-    });
-  }
   if (matches.length > 0 && !input.confirmDifferent) {
     throw new CatalogError(409, "An unclaimed venue with a similar name or address already exists.", {
       matches: matches.map(publicVenue),
@@ -358,18 +344,12 @@ export async function updateVenue(id: string, viewerSub: string, name: string, a
 export async function claimArtist(id: string, viewerSub: string) {
   const rows = await sql<ArtistRow>(`select ${artistColumns} from artists where id = $1`, [id]);
   if (!rows[0]) throw new CatalogError(404, "Artist not found.");
-  if (rows[0].claimed_by && rows[0].claimed_by !== viewerSub) {
-    throw new CatalogError(409, "This artist page is already claimed.");
-  }
   await sql("update artists set claimed_by = $2, updated_at = now() where id = $1", [id, viewerSub]);
 }
 
 export async function claimVenue(id: string, viewerSub: string) {
   const rows = await sql<VenueRow>(`select ${venueColumns} from venues where id = $1`, [id]);
   if (!rows[0]) throw new CatalogError(404, "Venue not found.");
-  if (rows[0].claimed_by && rows[0].claimed_by !== viewerSub) {
-    throw new CatalogError(409, "This venue page is already claimed.");
-  }
   await sql("update venues set claimed_by = $2, updated_at = now() where id = $1", [id, viewerSub]);
 }
 

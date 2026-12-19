@@ -53,13 +53,11 @@ export function ArtistIndex() {
     window.location.href = `/artist/${data.id}`;
   }
 
-  const blocked = matches.some((match) => match.claimed);
-
   return (
     <main className="stack">
       <div>
         <h1>Artists</h1>
-        <p className="lede">Create an artist page, or open one that already exists. A claimed page cannot be duplicated.</p>
+        <p className="lede">Create an artist page, or open one that already exists.</p>
       </div>
 
       <form className="panel stack" onSubmit={(event) => void create(event)}>
@@ -78,30 +76,22 @@ export function ArtistIndex() {
               <p key={match.id}>
                 <Link href={`/artist/${match.id}`}>{match.name}</Link>{" "}
                 <span className="badge">{match.claimed ? "Claimed" : "Unclaimed"}</span>
-                {!match.claimed ? (
-                  <>
-                    {" "}
-                    <Link href={`/artist/${match.id}?edit=1`}>Claim this page</Link>
-                  </>
-                ) : null}
+                {" "}
+                <Link href={`/artist/${match.id}?edit=1`}>Edit this page</Link>
               </p>
             ))}
-            {blocked ? (
-              <p className="error">A claimed artist already uses a similar name, so a duplicate cannot be created.</p>
-            ) : (
-              <label className="row">
-                <input
-                  type="checkbox"
-                  checked={confirmDifferent}
-                  onChange={(event) => setConfirmDifferent(event.target.checked)}
-                />
-                This is a different artist
-              </label>
-            )}
+            <label className="row">
+              <input
+                type="checkbox"
+                checked={confirmDifferent}
+                onChange={(event) => setConfirmDifferent(event.target.checked)}
+              />
+              This is a different artist
+            </label>
           </div>
         ) : null}
         {error ? <p className="error">{error}</p> : null}
-        <button type="submit" disabled={blocked || (matches.length > 0 && !confirmDifferent)}>
+        <button type="submit" disabled={matches.length > 0 && !confirmDifferent}>
           Create artist
         </button>
       </form>

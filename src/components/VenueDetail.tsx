@@ -89,16 +89,17 @@ export function VenueDetail({ id, editing = false }: { id: string; editing?: boo
   async function addPicture(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError("");
+    const form = event.currentTarget;
     const response = await fetch(`/api/venues/${id}/picture`, {
       method: "POST",
-      body: new FormData(event.currentTarget),
+      body: new FormData(form),
     });
     const data = await response.json();
     if (!response.ok) {
       setError(data.error || "Could not save the picture.");
       return;
     }
-    event.currentTarget.reset();
+    form.reset();
     await load();
   }
 

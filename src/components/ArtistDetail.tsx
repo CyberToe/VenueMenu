@@ -130,30 +130,32 @@ export function ArtistDetail({ id, editing = false }: { id: string; editing?: bo
   async function addPicture(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError("");
+    const form = event.currentTarget;
     const response = await fetch(`/api/artists/${id}/picture`, {
       method: "POST",
-      body: new FormData(event.currentTarget),
+      body: new FormData(form),
     });
     const data = await response.json();
     if (!response.ok) {
       setError(data.error || "Could not save the picture.");
       return;
     }
-    event.currentTarget.reset();
+    form.reset();
     await load();
   }
 
   async function addSample(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError("");
-    const form = new FormData(event.currentTarget);
+    const formEl = event.currentTarget;
+    const form = new FormData(formEl);
     const response = await fetch(`/api/artists/${id}/samples`, { method: "POST", body: form });
     const data = await response.json();
     if (!response.ok) {
       setError(data.error || "Could not add the sample.");
       return;
     }
-    event.currentTarget.reset();
+    formEl.reset();
     await load();
   }
 
@@ -262,7 +264,7 @@ export function ArtistDetail({ id, editing = false }: { id: string; editing?: bo
         {editable ? (
           <form className="stack" onSubmit={(event) => void addSample(event)}>
             <label>Title<input name="title" /></label>
-            <label>Audio file<input name="file" type="file" accept="audio/*" /></label>
+            <label>MP3 or other audio file<input name="file" type="file" accept="audio/mpeg,audio/mp3,audio/wav,audio/ogg,audio/mp4,audio/aac,audio/flac,.mp3,.wav,.ogg,.m4a,.aac,.flac" /></label>
             <label>Or direct audio file link<input name="sourceUrl" placeholder="https://example.com/track.mp3" /></label>
             <label className="row"><input name="license" type="checkbox" value="yes" required /> I have the right to let BITRadio stream this recording.</label>
             <button type="submit">Add sample</button>
