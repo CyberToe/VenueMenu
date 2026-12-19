@@ -54,6 +54,16 @@ export function colorPoster(hex: string): Buffer {
   ]);
 }
 
+// Recognize only the original seed PNGs, never a replacement uploaded for the same artist.
+const stockPrints = Object.entries({
+  "#c4622d": "north", "#3d6b4f": "cedar", "#2f4d6b": "sol",
+  "#8a4b2f": "stage", "#4d3b6b": "hall", "#2f5d4a": "palace",
+}).map(([color, print]) => ({ png: colorPoster(color), print }));
+
+export function stockPrint(bytes: Uint8Array) {
+  return stockPrints.find(({ png }) => png.equals(bytes))?.print;
+}
+
 const IMAGE_EXT = /\.(png|jpe?g|gif|webp)(?:$|\?)/i;
 
 export function sniffImage(bytes: Uint8Array): string | null {

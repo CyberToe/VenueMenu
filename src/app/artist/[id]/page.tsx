@@ -1,4 +1,4 @@
-import { ArtistDetail } from "@/components/ArtistDetail";
+import { ProfilePage } from "@/components/ProfilePage";
 
 export default async function ArtistDetailPage({
   params,
@@ -9,5 +9,5 @@ export default async function ArtistDetailPage({
 }) {
   const { id } = await params;
   const query = await searchParams;
-  return <ArtistDetail id={id} editing={query.edit === "1"} />;
+  return <ProfilePage key={`${id}:${query.edit}`} kind="artist" id={id} editing={query.edit === "1"} />;
 }

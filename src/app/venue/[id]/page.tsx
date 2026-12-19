@@ -1,4 +1,4 @@
-import { VenueDetail } from "@/components/VenueDetail";
+import { ProfilePage } from "@/components/ProfilePage";
 
 export default async function VenueDetailPage({
   params,
@@ -9,5 +9,5 @@ export default async function VenueDetailPage({
 }) {
   const { id } = await params;
   const query = await searchParams;
-  return <VenueDetail id={id} editing={query.edit === "1"} />;
+  return <ProfilePage key={`${id}:${query.edit}`} kind="venue" id={id} editing={query.edit === "1"} />;
 }

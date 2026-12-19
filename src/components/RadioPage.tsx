@@ -1,7 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { CalendarDays, ChevronDown, LocateFixed, MapPin, Radio, Search, Shuffle, SkipBack, SkipForward, SlidersHorizontal } from "lucide-react";
+import { Artwork, CalendarTile, dateLabel, isoDate, Modal, SaveArtist, showTime } from "./Shared";
+import { PlayButton, usePlayback } from "./Playback";
 
 type Show = {
   show_id: string;
@@ -17,309 +20,248 @@ type Show = {
   distanceKm: number;
   sample_id: string | null;
   sample_title: string | null;
-  sample_kind: string | null;
   sample_url: string | null;
   picture_url: string | null;
   has_upload: boolean;
 };
 
-function isoDate(offsetDays: number) {
-  const date = new Date();
-  date.setDate(date.getDate() + offsetDays);
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${date.getFullYear()}-${month}-${day}`;
+function source(show?: Show) {
+  return show?.sample_id ? show.sample_url || `/api/samples/${show.sample_id}/audio` : "";
 }
 
-function sampleSrc(show: Show) {
-  if (!show.sample_id) return null;
-  if (show.sample_kind === "url" && show.sample_url) return show.sample_url;
-  return `/api/samples/${show.sample_id}/audio`;
+function portrait(show: Show) {
+  return show.picture_url || (show.has_upload ? `/api/artists/${show.artist_id}/picture` : null);
 }
 
-function pictureSrc(show: Show) {
-  if (show.picture_url) return show.picture_url;
-  if (show.has_upload) return `/api/artists/${show.artist_id}/picture`;
-  return null;
+const toronto = { place: "Toronto, ON", lat: 43.7417, lng: -79.3733 };
+type Filters = typeof toronto & { radiusKm: number; from: string; to: string };
+
+async function findShows({ lat, lng, radiusKm, from, to }: Filters, signal?: AbortSignal): Promise<Show[]> {
+  const query = new URLSearchParams({ lat: String(lat), lng: String(lng), radiusKm: String(radiusKm), from, to });
+  const response = await fetch(`/api/radio?${query}`, { signal });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || "Could not load shows.");
+  return data.shows;
 }
 
-function venuePictureSrc(show: Show) {
-  if (show.venue_picture_url) return show.venue_picture_url;
-  if (show.venue_has_upload) return `/api/venues/${show.venue_id}/picture`;
-  return null;
-}
-
-function formatWhen(show: Show) {
-  const [year, month, day] = show.show_date.split("-").map(Number);
-  const label = new Date(year, month - 1, day).toLocaleDateString("en-CA", {
-    weekday: "short",
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  });
-  return show.start_time ? `${label} at ${show.start_time}` : label;
-}
-
-export function RadioPage() {
-  const [place, setPlace] = useState("Toronto");
-  const [radiusKm, setRadiusKm] = useState(40);
-  const [from, setFrom] = useState(isoDate(0));
-  const [to, setTo] = useState(isoDate(30));
-  const [locationLabel, setLocationLabel] = useState("");
-  const [shows, setShows] = useState<Show[]>([]);
-  const [error, setError] = useState("");
+function FilterDialog({ filters, close, apply }: {
+  filters: Filters; close: () => void; apply: (next: Filters) => Promise<void>;
+}) {
+  const [place, setPlace] = useState(filters.place);
+  const [position, setPosition] = useState({ ...filters });
   const [busy, setBusy] = useState(false);
-  const [queueIndex, setQueueIndex] = useState(0);
-  const [playing, setPlaying] = useState(false);
-  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const [error, setError] = useState("");
+  function locate() {
+    if (!navigator.geolocation) return setError("Location is unavailable. Enter a city or postal code.");
+    setBusy(true);
+    setError("");
+    navigator.geolocation.getCurrentPosition(({ coords }) => {
+      setPosition({ ...filters, place: "Your location", lat: coords.latitude, lng: coords.longitude });
+      setPlace("Your location");
+      setBusy(false);
+    }, () => {
+      setError("Couldn’t access your location. Enter a city or postal code.");
+      setBusy(false);
+    }, { timeout: 10000 });
+  }
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const fields = new FormData(event.currentTarget);
+    setBusy(true);
+    setError("");
+    try {
+      let location = position;
+      if (place.trim() !== position.place) {
+        const response = await fetch(`/api/geocode?q=${encodeURIComponent(place.trim())}`);
+        const hit = await response.json();
+        if (!response.ok) throw new Error(hit.error || "Try a different location.");
+        location = { ...position, place: hit.label || place.trim(), lat: hit.lat, lng: hit.lng };
+      }
+      await apply({ ...location, radiusKm: Number(fields.get("radius")), from: String(fields.get("from")), to: String(fields.get("to")) });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not find shows. Try again.");
+      setBusy(false);
+    }
+  }
+  return (
+    <Modal title="Find shows" close={close}>
+      <form className="stack" onSubmit={submit}>
+        <label>City, address, or postal code<input value={place} onChange={e => setPlace(e.target.value)} required /></label>
+        <button type="button" className="text-button" disabled={busy} onClick={locate}><LocateFixed /> Use my location</button>
+        <label>Radius (km)<input type="number" min={1} max={250} name="radius" defaultValue={filters.radiusKm} required /></label>
+        <div className="pair">
+          <label>From<input type="date" name="from" defaultValue={filters.from} required /></label>
+          <label>To<input type="date" name="to" defaultValue={filters.to} required /></label>
+        </div>
+        {error && <p className="error" role="alert">{error}</p>}
+        <button disabled={busy}><Search />{busy ? "Searching…" : "Find shows"}</button>
+      </form>
+    </Modal>
+  );
+}
 
+function Sleeve({ show, playing }: { show?: Show; playing: boolean }) {
+  return (
+    <div className="sleeve" aria-hidden>
+      <div className={`vinyl${playing ? " spinning" : ""}`} />
+      <Artwork src={show ? portrait(show) : "/prints/cedar.webp"} name={show?.artist_name || "B"} />
+    </div>
+  );
+}
+
+function Station({ shows, loading, openFilters, children }: {
+  shows: Show[]; loading: boolean; openFilters: () => void; children: React.ReactNode;
+}) {
+  const [index, setIndex] = useState(0);
+  const [shuffle, setShuffle] = useState(false);
+  const [offscreen, setOffscreen] = useState(false);
+  const deck = useRef<HTMLElement>(null);
   const queue = useMemo(() => {
     const seen = new Set<string>();
-    return shows.filter((show) => {
-      if (!sampleSrc(show) || seen.has(show.artist_id)) return false;
+    return shows.filter(show => {
+      if (!source(show) || seen.has(show.artist_id)) return false;
       seen.add(show.artist_id);
       return true;
     });
   }, [shows]);
-
+  const current = queue[index];
+  const player = usePlayback(source(current), next);
+  const ordered = useMemo(() => [...shows].sort((a, b) => a.show_date.localeCompare(b.show_date)
+    || (a.start_time || "").localeCompare(b.start_time || "")), [shows]);
   useEffect(() => {
-    const audio = audioRef.current;
-    if (!audio) return;
-    const src = queue[queueIndex] ? sampleSrc(queue[queueIndex]) : null;
-    if (!src) {
-      if (audio.hasAttribute("src")) {
-        audio.removeAttribute("src");
-        audio.load();
-      }
-      return;
-    }
-    if (audio.getAttribute("src") === src) return;
-    audio.src = src;
-    audio.load();
-  }, [queue, queueIndex]);
+    const observer = new IntersectionObserver(([entry]) => setOffscreen(!entry.isIntersecting && entry.boundingClientRect.top < 0));
+    observer.observe(deck.current!);
+    return () => observer.disconnect();
+  }, []);
 
-  const current = queue[queueIndex];
-  const currentShows = current
-    ? shows
-        .filter((show) => show.artist_id === current.artist_id)
-        .sort((a, b) => a.show_date.localeCompare(b.show_date) || (a.start_time ?? "").localeCompare(b.start_time ?? ""))
-    : [];
-  const currentPicture = current ? pictureSrc(current) : null;
-
-  async function search(lat: number, lng: number, label: string) {
-    setBusy(true);
-    setError("");
-    const params = new URLSearchParams({
-      lat: String(lat),
-      lng: String(lng),
-      radiusKm: String(radiusKm),
-      from,
-      to,
-    });
-    const response = await fetch(`/api/radio?${params}`);
-    const data = await response.json();
-    setBusy(false);
-    if (!response.ok) {
-      setError(data.error || "The radio list could not be loaded.");
-      return;
-    }
-    setLocationLabel(label);
-    setShows(data.shows);
-    setQueueIndex(0);
-    setPlaying(false);
+  function play(i: number) {
+    setIndex(i);
+    player.play(source(queue[i]));
   }
-
-  async function searchPlace() {
-    setBusy(true);
-    setError("");
-    const response = await fetch(`/api/geocode?q=${encodeURIComponent(place)}`);
-    const data = await response.json();
-    if (!response.ok) {
-      setBusy(false);
-      setError(data.error || "That place could not be located.");
-      return;
-    }
-    await search(data.lat, data.lng, data.label);
-  }
-
-  function useMyLocation() {
-    if (!navigator.geolocation) {
-      setError("This browser cannot share a location. Enter a city or postal code.");
-      return;
-    }
-    setBusy(true);
-    navigator.geolocation.getCurrentPosition(
-      (position) => {
-        void search(position.coords.latitude, position.coords.longitude, "Your location");
-      },
-      () => {
-        setBusy(false);
-        setError("Location permission was denied. Enter a city, address, or postal code.");
-      },
-    );
-  }
-
-  function playQueue(index: number) {
-    const show = queue[index];
-    const src = show ? sampleSrc(show) : null;
-    if (!src || !audioRef.current) return;
-    setQueueIndex(index);
-    if (audioRef.current.getAttribute("src") !== src) {
-      audioRef.current.src = src;
-    } else if (!audioRef.current.paused) {
-      audioRef.current.currentTime = 0;
-    }
-    void audioRef.current.play().catch((error: unknown) => {
-      if (error instanceof DOMException && error.name === "AbortError") return;
-    });
-    setPlaying(true);
+  function next() {
+    const step = shuffle ? 1 + Math.floor(Math.random() * (queue.length - 1)) : 1;
+    play((index + step) % queue.length);
   }
 
   return (
-    <main>
-      <h1>Artists playing near you</h1>
-      <p className="lede">
-        Filter by place, radius, and dates. The station plays samples artists uploaded or linked as
-        direct audio files. The listings below start with sample Toronto shows so the radio has
-        something to play.
-      </p>
-
-      <section className="panel grid filters">
-        <label>
-          City, address, or postal code
-          <input value={place} onChange={(event) => setPlace(event.target.value)} />
-        </label>
-        <label>
-          Radius (km)
-          <input
-            type="number"
-            min={1}
-            max={250}
-            value={radiusKm}
-            onChange={(event) => setRadiusKm(Number(event.target.value))}
-          />
-        </label>
-        <label>
-          From
-          <input type="date" value={from} onChange={(event) => setFrom(event.target.value)} />
-        </label>
-        <label>
-          To
-          <input type="date" value={to} onChange={(event) => setTo(event.target.value)} />
-        </label>
-        <div className="row">
-          <button type="button" onClick={() => void searchPlace()} disabled={busy}>
-            Find shows
-          </button>
-          <button type="button" className="secondary" onClick={useMyLocation} disabled={busy}>
-            Use my location
-          </button>
-        </div>
-      </section>
-
-      {error ? <p className="error">{error}</p> : null}
-
-      <section className="panel player">
+    <>
+      <section className="deck" ref={deck} aria-label="Local radio" aria-busy={loading}>
+        <svg aria-hidden className="grooves" viewBox="0 0 550 400" preserveAspectRatio="none">
+          {Array.from({ length: 27 }, (_, i) => (
+            <path key={i} d={`M-5 ${45 + i * 9} C155 ${215 + i * 10} 298 ${-145 + i * 13} ${397 + i * 6} 420`} />
+          ))}
+        </svg>
+        <Sleeve show={current} playing={player.playing} />
         {current ? (
-          <div className="now">
-            {currentPicture ? <img className="portrait" alt="" src={currentPicture} /> : <span className="portrait empty" />}
-            <div>
-              <p className="muted">{playing ? "Now playing" : "Ready to play"}</p>
-              <h2>
-                <Link href={`/artist/${current.artist_id}`}>{current.artist_name}</Link>
-              </h2>
-              <p>{current.sample_title}</p>
-              <ul className="dates">
-                {currentShows.map((show) => (
-                  <li key={show.show_id}>
-                    {venuePictureSrc(show) ? (
-                      <img className="venue-thumb" alt="" src={venuePictureSrc(show) ?? ""} />
-                    ) : (
-                      <span className="venue-thumb empty" />
-                    )}
-                    <span>
-                      <Link href={`/venue/${show.venue_id}`}>{show.venue_name}</Link>
-                      <span className="muted">
-                        {" "}
-                        · {formatWhen(show)} · {show.address}
-                      </span>
-                    </span>
-                  </li>
-                ))}
-              </ul>
+          <div className="console">
+            <div className="spread">
+              <div className="eyebrow"><Radio /> {player.playing ? "Now playing" : "Local radio"}</div>
+              <SaveArtist artist={{ id: current.artist_id, name: current.artist_name, hasPicture: Boolean(portrait(current)) }} />
             </div>
+            <div aria-live="polite">
+              <h1><Link href={`/artist/${current.artist_id}`}>{current.artist_name}</Link></h1>
+              <p className="track-title">{current.sample_title === `${current.artist_name} sample tone` ? "Sample tone" : current.sample_title}</p>
+            </div>
+            <div className="gig-links">
+              {ordered.filter(show => show.artist_id === current.artist_id).map(show => (
+                <Link key={show.show_id} href={`/venue/${show.venue_id}`}>
+                  <MapPin /> {show.venue_name} · {dateLabel(show.show_date)}
+                </Link>
+              ))}
+            </div>
+            {player.timeline}
+            <div className="transport">
+              <button className="icon" aria-label="Previous artist" onClick={() => play((index + queue.length - 1) % queue.length)}><SkipBack fill="currentColor" /></button>
+              <PlayButton playing={player.playing} onClick={player.toggle} label="radio" />
+              <button className="icon" aria-label="Next artist" onClick={next}><SkipForward fill="currentColor" /></button>
+              <button className="icon shuffle" aria-label="Shuffle" aria-pressed={shuffle} disabled={queue.length < 2} onClick={() => setShuffle(!shuffle)}><Shuffle /></button>
+              {player.volume}
+            </div>
+            {player.element}
           </div>
-        ) : null}
-        <div className="row">
-          <button type="button" onClick={() => playQueue(queueIndex)} disabled={queue.length === 0}>
-            {playing ? "Restart station" : "Play radio"}
-          </button>
-          <button
-            type="button"
-            className="secondary"
-            disabled={queue.length === 0}
-            onClick={() => playQueue((queueIndex + 1) % queue.length)}
-          >
-            Next artist
-          </button>
-          {current ? null : <span>Find shows to start the station.</span>}
-        </div>
-        <audio
-          ref={audioRef}
-          preload="auto"
-          controls
-          onEnded={() => {
-            if (queue.length === 0) return;
-            playQueue((queueIndex + 1) % queue.length);
-          }}
-          onPause={() => setPlaying(false)}
-          onPlay={() => setPlaying(true)}
-        />
+        ) : (
+          <div className="stack">
+            <div className="eyebrow"><Radio /> Local radio</div>
+            <h1>{loading ? "Tuning in…" : shows.length ? "No samples yet" : "No shows found"}</h1>
+            {!loading && <button className="fit" onClick={openFilters}>Change location or dates</button>}
+          </div>
+        )}
       </section>
-
-      {locationLabel ? <p className="muted">Showing shows near {locationLabel}.</p> : null}
-
-      <div className="list">
-        {shows.map((show) => (
-          <article className="card show" key={show.show_id}>
-            {pictureSrc(show) ? <img className="thumb" alt="" src={pictureSrc(show) ?? ""} /> : <span className="thumb empty" />}
-            <div>
-              <Link href={`/artist/${show.artist_id}`}>
-                <strong>{show.artist_name}</strong>
+      {current && offscreen && player.playing && (
+        <div className="mini row">
+          <button className="text-button" onClick={() => deck.current?.scrollIntoView()}>{current.artist_name}</button>
+          <PlayButton playing onClick={player.toggle} label="radio" />
+          <button className="icon" aria-label="Next artist" onClick={next}><SkipForward /></button>
+        </div>
+      )}
+      {children}
+      <section className="lineup" aria-label="Shows">
+        {ordered.map(show => {
+          const selected = show.artist_id === current?.artist_id;
+          const venueSrc = show.venue_picture_url || (show.venue_has_upload ? `/api/venues/${show.venue_id}/picture` : null);
+          return (
+            <article className={`gig${selected && player.playing ? " live" : ""}`} key={show.show_id}>
+              <CalendarTile date={show.show_date} />
+              <Link className="gig-artist row" href={`/artist/${show.artist_id}`}>
+                <Artwork name={show.artist_name} src={portrait(show)} />
+                <div><strong>{show.artist_name}</strong><span>{dateLabel(show.show_date, { weekday: "short" })} · {showTime(show.start_time)}</span></div>
               </Link>
-              <div className="muted">
-                {show.show_date}
-                {show.start_time ? ` · ${show.start_time}` : ""}
-              </div>
-              <div className="where">
-                {venuePictureSrc(show) ? (
-                  <img className="venue-thumb" alt="" src={venuePictureSrc(show) ?? ""} />
-                ) : null}
-                <span>
-                  <Link href={`/venue/${show.venue_id}`}>{show.venue_name}</Link>
-                  <span className="muted"> · {show.address} · {show.distanceKm.toFixed(1)} km</span>
-                </span>
-              </div>
-            </div>
-            {sampleSrc(show) ? (
-              <button
-                type="button"
-                className="secondary"
-                onClick={() => {
-                  const index = queue.findIndex((item) => item.artist_id === show.artist_id);
-                  playQueue(index < 0 ? 0 : index);
-                }}
-              >
-                Play sample
-              </button>
-            ) : (
-              <span className="badge">No sample yet</span>
-            )}
-          </article>
-        ))}
-      </div>
+              <Link className="room row" href={`/venue/${show.venue_id}`}>
+                {venueSrc ? <Artwork src={venueSrc} name={show.venue_name} /> : <MapPin />}
+                <div><strong>{show.venue_name}</strong><span>{show.address}</span></div>
+              </Link>
+              <span className="distance"><MapPin /> {show.distanceKm.toFixed(1)} km</span>
+              {source(show) ? (
+                <PlayButton playing={selected && player.playing} label={show.artist_name}
+                  onClick={() => selected ? player.toggle() : play(queue.findIndex(item => item.artist_id === show.artist_id))} />
+              ) : <span className="muted">No audio</span>}
+            </article>
+          );
+        })}
+      </section>
+    </>
+  );
+}
 
-      {shows.length === 0 && locationLabel ? <p>No shows match those filters.</p> : null}
+export function RadioPage() {
+  const [filters, setFilters] = useState<Filters>(() => ({ ...toronto, radiusKm: 40, from: isoDate(), to: isoDate(30) }));
+  const [shows, setShows] = useState<Show[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [open, setOpen] = useState(false);
+  const initial = useRef(filters);
+  useEffect(() => {
+    const controller = new AbortController();
+    findShows(initial.current, controller.signal)
+      .then(setShows)
+      .catch(() => { if (!controller.signal.aborted) setError("Couldn’t load your station. Try finding shows again."); })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
+  }, []);
+
+  async function apply(next: Filters) {
+    const results = await findShows(next);
+    setShows(results);
+    setFilters(next);
+    setError("");
+    setOpen(false);
+  }
+  return (
+    <main className="frame radio">
+      <Station key={JSON.stringify(filters)} shows={shows} loading={loading} openFilters={() => setOpen(true)}>
+      <div className="spread lineup-head">
+        <h2>Shows near you</h2>
+        <div className="row filter-row">
+          <button className="outline" disabled={loading} onClick={() => setOpen(true)}><MapPin /><span>{filters.place}</span><ChevronDown /></button>
+          <button className="outline" disabled={loading} onClick={() => setOpen(true)}><CalendarDays />
+            {loading ? "Dates" : `${dateLabel(filters.from)} – ${dateLabel(filters.to)}`}<ChevronDown />
+          </button>
+          <button className="outline" disabled={loading} onClick={() => setOpen(true)}><SlidersHorizontal />{filters.radiusKm} km</button>
+        </div>
+      </div>
+      {error && <p className="error" role="alert">{error}</p>}
+      </Station>
+      {open && <FilterDialog filters={filters} close={() => setOpen(false)} apply={apply} />}
     </main>
   );
 }

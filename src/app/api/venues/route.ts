@@ -24,6 +24,7 @@ export async function GET(request: Request) {
         name: venue.name,
         address: venue.address,
         claimed: Boolean(venue.claimed_by),
+        hasPicture: Boolean(venue.has_upload || venue.picture_url),
         located: venue.lat !== null && venue.lng !== null,
       })),
     });

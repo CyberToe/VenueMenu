@@ -1,5 +1,5 @@
-import { VenueIndex } from "@/components/VenueIndex";
+import { Directory } from "@/components/Directory";
 
 export default function VenuePage() {
-  return <VenueIndex />;
+  return <Directory kind="venue" />;
 }

@@ -1,5 +1,5 @@
-import { ArtistIndex } from "@/components/ArtistIndex";
+import { Directory } from "@/components/Directory";
 
 export default function ArtistPage() {
-  return <ArtistIndex />;
+  return <Directory kind="artist" />;
 }
