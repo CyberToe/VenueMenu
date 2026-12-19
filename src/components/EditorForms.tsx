@@ -65,7 +65,7 @@ export function UploadForm({ image, update, current }: { image: boolean; update:
     setUrl("");
   };
   return (
-    <EditForm action={image ? "picture" : "samples"} update={save} submit={image ? "Save picture" : "Add sample"}
+    <EditForm action={image ? "picture" : "samples"} update={save} submit={image ? "Save picture" : "Add song"}
       disabled={link ? !url : !file || tooLarge}>
       {image && (current || file || url) && <Artwork className="preview" name="?" src={link ? (url.startsWith("https://") ? url : current) : file && !tooLarge ? preview : current} />}
       {!image && <label>Track title<input name="title" maxLength={80} placeholder="Name your recording" /></label>}
@@ -133,6 +133,26 @@ export function ShowForm({ kind, options, update }: { kind: Kind; options: Optio
       <div className="pair">
         <label>Date<input type="date" name="showDate" required /></label>
         <label>Start time<input type="time" name="startTime" /></label>
+      </div>
+    </EditForm>
+  );
+}
+
+export function TopSongsForm({ songs, update }: { songs: { id: string; title: string; top_rank: number | null }[]; update: Update }) {
+  const initial = (rank: number) => songs.find(song => song.top_rank === rank)?.id ?? "";
+  const [first, setFirst] = useState(() => initial(1));
+  const [second, setSecond] = useState(() => initial(2));
+  const choices = (other: string) => songs.filter(song => song.id !== other)
+    .map(song => <option key={song.id} value={song.id}>{song.title}</option>);
+  return (
+    <EditForm action="top-songs" submit="Save top songs" update={update}>
+      <div className="pair">
+        <label>Top song 1<select name="first" value={first} onChange={e => setFirst(e.target.value)}>
+          <option value="">None</option>{choices(second)}
+        </select></label>
+        <label>Top song 2<select name="second" value={second} onChange={e => setSecond(e.target.value)}>
+          <option value="">None</option>{choices(first)}
+        </select></label>
       </div>
     </EditForm>
   );

@@ -7,6 +7,8 @@ import { canEdit } from "./viewer";
 import { colorPoster, directImageUrl, MAX_IMAGE_BYTES, sniffImage } from "./poster";
 import { toneWav } from "./wav";
 
+export const MAX_SONGS = 5;
+
 const artistColumns = `id, name, name_key, bio, claimed_by, picture_url, (picture is not null) as has_upload`;
 const venueColumns = `id, name, name_key, address, lat, lng, geocode_label, claimed_by, picture_url, (picture is not null) as has_upload`;
 
@@ -100,8 +102,8 @@ async function seedIfEmpty(): Promise<void> {
     );
     const wav = toneWav(freq);
     await sql(
-      `insert into samples (id, artist_id, title, kind, mime, audio)
-       values ($1, $2, $3, 'upload', 'audio/wav', $4)`,
+      `insert into samples (id, artist_id, title, kind, mime, audio, top_rank)
+       values ($1, $2, $3, 'upload', 'audio/wav', $4, 1)`,
       [randomUUID(), id, `${name} sample tone`, wav],
     );
   }
@@ -196,8 +198,8 @@ export async function getArtist(id: string) {
   const artists = await sql<ArtistRow>(`select ${artistColumns} from artists where id = $1`, [id]);
   const artist = artists[0];
   if (!artist) return null;
-  const samples = await sql<{ id: string; title: string; kind: string; source_url: string | null }>(
-    "select id, title, kind, source_url from samples where artist_id = $1 order by created_at",
+  const samples = await sql<{ id: string; title: string; kind: string; source_url: string | null; top_rank: number | null }>(
+    "select id, title, kind, source_url, top_rank from samples where artist_id = $1 order by top_rank nulls last, created_at",
     [id],
   );
   const links = await sql<{ id: string; platform: string; url: string }>(
@@ -434,6 +436,12 @@ export async function addSample(input: {
   if (!input.license) {
     throw new CatalogError(400, "Confirm you have the right to let BITRadio stream this recording.");
   }
+  const existing = await sql<{ top_rank: number | null }>("select top_rank from samples where artist_id = $1", [input.artistId]);
+  if (existing.length >= MAX_SONGS) {
+    throw new CatalogError(400, `Each artist can have up to ${MAX_SONGS} songs. Delete one to add another.`);
+  }
+  const taken = new Set(existing.map((row) => row.top_rank));
+  const topRank = [1, 2].find((rank) => !taken.has(rank)) ?? null;
   const title = cleanText(input.title, 80) || "Sample";
   const id = randomUUID();
   if (input.file) {
@@ -443,8 +451,8 @@ export async function addSample(input: {
     const mime = sniffAudio(input.file.bytes);
     if (!mime) throw new CatalogError(400, "Upload an MP3, WAV, OGG, M4A, AAC, or FLAC file.");
     await sql(
-      `insert into samples (id, artist_id, title, kind, mime, audio) values ($1, $2, $3, 'upload', $4, $5)`,
-      [id, input.artistId, title, mime, Buffer.from(input.file.bytes)],
+      `insert into samples (id, artist_id, title, kind, mime, audio, top_rank) values ($1, $2, $3, 'upload', $4, $5, $6)`,
+      [id, input.artistId, title, mime, Buffer.from(input.file.bytes), topRank],
     );
     return id;
   }
@@ -453,10 +461,28 @@ export async function addSample(input: {
     throw new CatalogError(400, "Use a direct https audio file link, such as a link ending in .mp3.");
   }
   await sql(
-    `insert into samples (id, artist_id, title, kind, source_url) values ($1, $2, $3, 'url', $4)`,
-    [id, input.artistId, title, url],
+    `insert into samples (id, artist_id, title, kind, source_url, top_rank) values ($1, $2, $3, 'url', $4, $5)`,
+    [id, input.artistId, title, url, topRank],
   );
   return id;
+}
+
+export async function setTopSongs(artistId: string, viewerSub: string, picks: string[]) {
+  const artist = (await sql<ArtistRow>(`select ${artistColumns} from artists where id = $1`, [artistId]))[0];
+  if (!artist) throw new CatalogError(404, "Artist not found.");
+  assertEditable(artist.claimed_by, viewerSub);
+  const [first = "", second = ""] = picks.filter(Boolean);
+  if (first && first === second) throw new CatalogError(400, "Choose two different songs.");
+  const owned = new Set(
+    (await sql<{ id: string }>("select id from samples where artist_id = $1", [artistId])).map((row) => row.id),
+  );
+  if ((first && !owned.has(first)) || (second && !owned.has(second))) {
+    throw new CatalogError(400, "Choose songs from this artist.");
+  }
+  await sql(
+    `update samples set top_rank = case when id = $2 then 1 when id = $3 then 2 else null end where artist_id = $1`,
+    [artistId, first, second],
+  );
 }
 
 export async function addListenLink(artistId: string, viewerSub: string, platform: string, url: string) {
@@ -471,6 +497,22 @@ export async function addListenLink(artistId: string, viewerSub: string, platfor
     link.platform,
     link.url,
   ]);
+}
+
+export async function deleteShow(from: "artist" | "venue", ownerId: string, showId: string, viewerSub: string) {
+  const owner = (await sql<{ claimed_by: string | null }>(`select claimed_by from ${from}s where id = $1`, [ownerId]))[0];
+  if (!owner) throw new CatalogError(404, from === "artist" ? "Artist not found." : "Venue not found.");
+  assertEditable(owner.claimed_by, viewerSub);
+  const deleted = await sql(`delete from shows where id = $1 and ${from}_id = $2 returning id`, [showId, ownerId]);
+  if (!deleted.length) throw new CatalogError(404, "Show not found.");
+}
+
+export async function deleteArtistMedia(table: "samples" | "listen_links", artistId: string, itemId: string, viewerSub: string) {
+  const artist = (await sql<ArtistRow>(`select ${artistColumns} from artists where id = $1`, [artistId]))[0];
+  if (!artist) throw new CatalogError(404, "Artist not found.");
+  assertEditable(artist.claimed_by, viewerSub);
+  const deleted = await sql(`delete from ${table} where id = $1 and artist_id = $2 returning id`, [itemId, artistId]);
+  if (!deleted.length) throw new CatalogError(404, table === "samples" ? "Sample not found." : "Listen link not found.");
 }
 
 export async function setArtistPicture(input: {
@@ -581,22 +623,27 @@ export async function radioShows(input: {
     address: string;
     lat: number | null;
     lng: number | null;
-    sample_id: string | null;
-    sample_title: string | null;
-    sample_kind: string | null;
-    sample_url: string | null;
+    songs: { id: string; title: string; url: string | null }[];
   }>(
     `select s.id as show_id, s.show_date::text as show_date, s.start_time,
             a.id as artist_id, a.name as artist_name,
             a.picture_url, (a.picture is not null) as has_upload,
             v.id as venue_id, v.name as venue_name, v.address, v.lat, v.lng,
             v.picture_url as venue_picture_url, (v.picture is not null) as venue_has_upload,
-            sm.id as sample_id, sm.title as sample_title, sm.kind as sample_kind, sm.source_url as sample_url
+            sm.songs
      from shows s
      join artists a on a.id = s.artist_id
      join venues v on v.id = s.venue_id
      left join lateral (
-       select id, title, kind, source_url from samples where artist_id = a.id order by created_at limit 1
+       select coalesce(json_agg(json_build_object('id', t.id, 'title', t.title, 'url', t.source_url)
+                                order by t.top_rank nulls last, t.created_at), '[]'::json) as songs
+       from (
+         select id, title, source_url, top_rank, created_at from samples
+         where artist_id = a.id
+           and (top_rank is not null or not exists (select 1 from samples x where x.artist_id = a.id and x.top_rank is not null))
+         order by top_rank nulls last, created_at
+         limit 2
+       ) t
      ) sm on true
      where s.show_date >= $1 and s.show_date <= $2
      order by s.show_date, a.name`,

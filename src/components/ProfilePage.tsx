@@ -1,11 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ArrowLeft, ArrowUpRight, CalendarDays, Camera, Check, Clock3, Headphones, Link2, Music, Pencil, Plus, UserRound } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, CalendarDays, Camera, Check, Clock3, Headphones, Link2, Music, Pencil, Plus, Star, Trash2, UserRound } from "lucide-react";
 import Link from "next/link";
 import { embedFor } from "@/lib/audio";
 import { Artwork, CalendarTile, dateLabel, isoDate, Modal, picture, SaveArtist, showTime, type Kind } from "./Shared";
-import { DetailsForm, LinkForm, platformName, ShowForm, UploadForm, type Profile, type Option, type Update } from "./EditorForms";
+import { DetailsForm, LinkForm, platformName, ShowForm, TopSongsForm, UploadForm, type Profile, type Option, type Update } from "./EditorForms";
 import { Track } from "./Playback";
 
 type Schedule = {
@@ -13,11 +13,14 @@ type Schedule = {
   venue_id?: string; venue_name?: string; address?: string;
   artist_id?: string; artist_name?: string;
 };
-type Recording = { id: string; title: string; source_url: string | null };
+type Recording = { id: string; title: string; source_url: string | null; top_rank: number | null };
 type ListenLink = { id: string; platform: string; url: string };
 type Data = { profile: Profile; shows: Schedule[]; samples: Recording[]; links: ListenLink[]; options: Option[] };
 type Dialog = "picture" | "samples" | "links" | "shows";
-const titles = { picture: "Profile picture", samples: "Add sample", links: "Add listen link", shows: "Add show" };
+type Removal = { path: string; label: string; detail: string };
+type Remove = (removal: Removal) => void;
+const MAX_SONGS = 5;
+const titles = { picture: "Profile picture", samples: "Add song", links: "Add listen link", shows: "Add show" };
 const tabs = [
   { name: "Profile", Icon: UserRound },
   { name: "Media", Icon: Headphones },
@@ -38,7 +41,11 @@ async function getData(kind: Kind, id: string, editing: boolean, signal?: AbortS
   };
 }
 
-function Dates({ shows, editing, add }: { shows: Schedule[]; editing: boolean; add: () => void }) {
+function DeleteButton({ label, onClick }: { label: string; onClick: () => void }) {
+  return <button type="button" className="icon delete" aria-label={`Delete ${label}`} title="Delete" onClick={onClick}><Trash2 /></button>;
+}
+
+function Dates({ shows, editing, add, remove }: { shows: Schedule[]; editing: boolean; add: () => void; remove: Remove }) {
   const dates = shows.filter(show => editing || show.show_date >= isoDate())
     .sort((a, b) => a.show_date.localeCompare(b.show_date) || (a.start_time || "").localeCompare(b.start_time || ""));
   return (
@@ -49,40 +56,63 @@ function Dates({ shows, editing, add }: { shows: Schedule[]; editing: boolean; a
       </div>
       {!dates.length && <p>{editing ? "No shows scheduled yet." : "No upcoming shows."}</p>}
       <div>
-        {dates.map(show => (
-          <div className="date-row" key={show.id}>
-            <CalendarTile date={show.show_date} />
-            <div>
-              <Link href={show.venue_id ? `/venue/${show.venue_id}` : `/artist/${show.artist_id}`}>
-                <strong>{show.venue_name || show.artist_name}</strong>
-              </Link>
-              {show.address && <p>{show.address}</p>}
+        {dates.map(show => {
+          const name = show.venue_name || show.artist_name || "show";
+          const day = dateLabel(show.show_date, { weekday: "short", year: "numeric", month: "short", day: "numeric" });
+          return (
+            <div className={editing ? "date-row editable" : "date-row"} key={show.id}>
+              <CalendarTile date={show.show_date} />
+              <div>
+                <Link href={show.venue_id ? `/venue/${show.venue_id}` : `/artist/${show.artist_id}`}>
+                  <strong>{name}</strong>
+                </Link>
+                {show.address && <p>{show.address}</p>}
+              </div>
+              <div className="when">
+                {day}
+                <p><Clock3 />{showTime(show.start_time)}</p>
+              </div>
+              {editing && <DeleteButton label={`show at ${name} on ${day}`}
+                onClick={() => remove({ path: `shows/${show.id}`, label: "show", detail: `${name} · ${day}` })} />}
             </div>
-            <div className="when">
-              {dateLabel(show.show_date, { weekday: "short", year: "numeric", month: "short", day: "numeric" })}
-              <p><Clock3 />{showTime(show.start_time)}</p>
-            </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
     </section>
   );
 }
 
-function Media({ data, editing, open }: { data: Data; editing: boolean; open: (item: Dialog) => void }) {
+function Media({ data, editing, open, remove, update }: {
+  data: Data; editing: boolean; open: (item: Dialog) => void; remove: Remove; update: Update;
+}) {
+  const full = data.samples.length >= MAX_SONGS;
   return (
     <div className="stack">
       {(editing || data.samples.length > 0) && (
         <section className="panel stack">
           <div className="spread">
-            <h2>Samples</h2>
-            {editing && <button onClick={() => open("samples")}><Plus />Add sample</button>}
+            <h2>Songs{editing && <span className="count">{data.samples.length} of {MAX_SONGS}</span>}</h2>
+            {editing && <button onClick={() => open("samples")} disabled={full}><Plus />Add song</button>}
           </div>
-          {editing && <p>Upload an MP3 or link a direct audio file. The first sample plays on the radio.</p>}
-          {!data.samples.length && <p className="empty"><Music />No recordings yet</p>}
+          {editing && <p>{full ? `You’ve reached the ${MAX_SONGS}-song limit. Delete a song to add another.` :
+            `Upload an MP3 or link a direct audio file. Each artist can have up to ${MAX_SONGS} songs.`}</p>}
+          {!data.samples.length && <p className="empty"><Music />No songs yet</p>}
           <div>
-            {data.samples.map(sample => <Track key={sample.id} title={sample.title} src={sample.source_url || `/api/samples/${sample.id}/audio`} />)}
+            {data.samples.map(sample => (
+              <Track key={sample.id} title={sample.title} src={sample.source_url || `/api/samples/${sample.id}/audio`}
+                tag={sample.top_rank && <span className="top-tag"><Star fill="currentColor" />Top song</span>}>
+                {editing && <DeleteButton label={`song ${sample.title}`}
+                  onClick={() => remove({ path: `samples/${sample.id}`, label: "song", detail: sample.title })} />}
+              </Track>
+            ))}
           </div>
+        </section>
+      )}
+      {editing && data.samples.length > 0 && (
+        <section className="panel stack">
+          <h2>Top songs</h2>
+          <p>Your top two songs appear on your radio listings. The station plays one of them at random.</p>
+          <TopSongsForm key={data.samples.map(sample => sample.id).sort().join()} songs={data.samples} update={update} />
         </section>
       )}
       {(editing || data.links.length > 0) && (
@@ -97,7 +127,11 @@ function Media({ data, editing, open }: { data: Data; editing: boolean; open: (i
             const platform = platformName(link.platform);
             return (
               <div className="listen" key={link.id}>
-                <a className="row" href={link.url} target="_blank" rel="noopener noreferrer">{platform}<ArrowUpRight /></a>
+                <div className="spread">
+                  <a className="row" href={link.url} target="_blank" rel="noopener noreferrer">{platform}<ArrowUpRight /></a>
+                  {editing && <DeleteButton label={`${platform} link`}
+                    onClick={() => remove({ path: `links/${link.id}`, label: "listen link", detail: link.url })} />}
+                </div>
                 {src && <details>
                   <summary>Show player</summary>
                   <iframe loading="lazy" title={`${platform} player`} src={src} height={link.platform === "youtube" ? 280 : 152} allow="encrypted-media" />
@@ -118,6 +152,9 @@ export function ProfilePage({ id, kind, editing }: { id: string; kind: Kind; edi
   const [version, setVersion] = useState(0);
   const [error, setError] = useState("");
   const [claiming, setClaiming] = useState(false);
+  const [removal, setRemoval] = useState<Removal>();
+  const [deleting, setDeleting] = useState(false);
+  const [removeError, setRemoveError] = useState("");
   const artist = kind === "artist";
   const url = `/${kind}/${id}`;
   const api = `/api/${kind}s/${id}`;
@@ -140,12 +177,35 @@ export function ProfilePage({ id, kind, editing }: { id: string; kind: Kind; edi
     setDialog(undefined);
     setError("");
     if (action === "picture") setVersion(Date.now());
+    await reload();
+  };
+  async function reload() {
     try {
       setData(await getData(kind, id, editing));
     } catch {
       setError("Changes saved. Refresh to load the latest version.");
     }
-  };
+  }
+  async function confirmRemoval() {
+    if (!removal) return;
+    setDeleting(true);
+    setRemoveError("");
+    try {
+      const response = await fetch(`${api}/${removal.path}`, { method: "DELETE" });
+      if (!response.ok) throw new Error((await response.json().catch(() => ({}))).error || `Couldn’t delete this ${removal.label}.`);
+      setRemoval(undefined);
+      setError("");
+      await reload();
+    } catch (err) {
+      setRemoveError(err instanceof Error ? err.message : `Couldn’t delete this ${removal.label}.`);
+    } finally {
+      setDeleting(false);
+    }
+  }
+  function askRemoval(item: Removal) {
+    setRemoveError("");
+    setRemoval(item);
+  }
   async function claim() {
     setClaiming(true);
     try { await update("claim"); }
@@ -158,8 +218,8 @@ export function ProfilePage({ id, kind, editing }: { id: string; kind: Kind; edi
   const src = picture(kind, profile);
   const portrait = src && version ? `${src}?v=${version}` : src;
   const edit = editing && profile.canEdit;
-  const schedule = <Dates shows={data.shows} editing={edit} add={() => setDialog("shows")} />;
-  const media = <Media data={data} editing={edit} open={setDialog} />;
+  const schedule = <Dates shows={data.shows} editing={edit} add={() => setDialog("shows")} remove={askRemoval} />;
+  const media = <Media data={data} editing={edit} open={setDialog} remove={askRemoval} update={update} />;
 
   return (
     <main className="frame stack studio">
@@ -176,7 +236,7 @@ export function ProfilePage({ id, kind, editing }: { id: string; kind: Kind; edi
           {edit ? <div className="row metadata">
             {profile.claimed ? <span><Check />Claimed</span> :
               <button className="text-button" onClick={claim} disabled={claiming}>{artist ? "Claim this artist page" : "Claim this venue"}</button>}
-            {artist && <span><Music />{data.samples.length} {data.samples.length === 1 ? "sample" : "samples"}</span>}
+            {artist && <span><Music />{data.samples.length} {data.samples.length === 1 ? "song" : "songs"}</span>}
             <span><CalendarDays />{data.shows.length} {data.shows.length === 1 ? "show" : "shows"}</span>
           </div> : <p>{profile.bio || profile.address}</p>}
         </div>
@@ -217,6 +277,19 @@ export function ProfilePage({ id, kind, editing }: { id: string; kind: Kind; edi
           {dialog === "links" ? <LinkForm update={update} /> :
             dialog === "shows" ? <ShowForm kind={kind} options={data.options} update={update} /> :
             <UploadForm image={dialog === "picture"} current={portrait} update={update} />}
+        </Modal>
+      )}
+      {removal && (
+        <Modal title={`Delete ${removal.label}?`} close={() => { if (!deleting) setRemoval(undefined); }}>
+          <p className="confirm-detail">{removal.detail}</p>
+          <p>This can’t be undone.{removal.label === "show" && " The show will also disappear from the other page and the radio."}</p>
+          {removeError && <p role="alert" className="error">{removeError}</p>}
+          <div className="row confirm-actions">
+            <button type="button" className="outline" onClick={() => setRemoval(undefined)} disabled={deleting}>Cancel</button>
+            <button type="button" className="danger" onClick={confirmRemoval} disabled={deleting}>
+              <Trash2 />{deleting ? "Deleting…" : "Delete"}
+            </button>
+          </div>
         </Modal>
       )}
     </main>

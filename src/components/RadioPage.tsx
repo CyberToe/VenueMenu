@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { CalendarDays, ChevronDown, LocateFixed, MapPin, Radio, Search, Shuffle, SkipBack, SkipForward, SlidersHorizontal } from "lucide-react";
+import { CalendarDays, ChevronDown, LocateFixed, MapPin, Pause, Play, Radio, Search, Shuffle, SkipBack, SkipForward, SlidersHorizontal } from "lucide-react";
 import { Artwork, CalendarTile, dateLabel, isoDate, Modal, SaveArtist, showTime } from "./Shared";
 import { PlayButton, usePlayback } from "./Playback";
 
@@ -18,15 +18,51 @@ type Show = {
   venue_has_upload: boolean;
   address: string;
   distanceKm: number;
-  sample_id: string | null;
-  sample_title: string | null;
-  sample_url: string | null;
+  songs: Song[];
+  pick: number;
   picture_url: string | null;
   has_upload: boolean;
 };
+type Song = { id: string; title: string; url: string | null };
 
-function source(show?: Show) {
-  return show?.sample_id ? show.sample_url || `/api/samples/${show.sample_id}/audio` : "";
+function source(song?: Song) {
+  return song ? song.url || `/api/samples/${song.id}/audio` : "";
+}
+
+function songTitle(song: Song, artist: string) {
+  return song.title === `${artist} sample tone` ? "Sample tone" : song.title;
+}
+
+function randomSong(show: Show) {
+  return show.songs[Math.floor(Math.random() * show.songs.length)];
+}
+
+function withPicks(shows: Omit<Show, "pick">[]): Show[] {
+  const picks = new Map<string, number>();
+  return shows.map(show => {
+    if (!picks.has(show.artist_id)) picks.set(show.artist_id, Math.floor(Math.random() * show.songs.length));
+    return { ...show, pick: picks.get(show.artist_id)! };
+  });
+}
+
+function SongPicks({ show, active, playing, choose }: {
+  show: Show; active?: string; playing: boolean; choose: (song: Song) => void;
+}) {
+  return (
+    <div className="song-picks" role="group" aria-label={`${show.artist_name} top songs`}>
+      {show.songs.map(song => {
+        const live = song.id === active;
+        const Icon = live && playing ? Pause : Play;
+        const title = songTitle(song, show.artist_name);
+        return (
+          <button key={song.id} type="button" className={`song-pick${live ? " active" : ""}`} aria-pressed={live && playing}
+            aria-label={`${live && playing ? "Pause" : "Play"} ${title} by ${show.artist_name}`} onClick={() => choose(song)}>
+            <Icon fill="currentColor" strokeWidth={1.5} /><span>{title}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
 }
 
 function portrait(show: Show) {
@@ -41,7 +77,7 @@ async function findShows({ lat, lng, radiusKm, from, to }: Filters, signal?: Abo
   const response = await fetch(`/api/radio?${query}`, { signal });
   const data = await response.json();
   if (!response.ok) throw new Error(data.error || "Could not load shows.");
-  return data.shows;
+  return withPicks(data.shows);
 }
 
 function FilterDialog({ filters, close, apply }: {
@@ -113,19 +149,21 @@ function Station({ shows, loading, openFilters, children }: {
   shows: Show[]; loading: boolean; openFilters: () => void; children: React.ReactNode;
 }) {
   const [index, setIndex] = useState(0);
+  const [choice, setChoice] = useState<string>();
   const [shuffle, setShuffle] = useState(false);
   const [offscreen, setOffscreen] = useState(false);
   const deck = useRef<HTMLElement>(null);
   const queue = useMemo(() => {
     const seen = new Set<string>();
     return shows.filter(show => {
-      if (!source(show) || seen.has(show.artist_id)) return false;
+      if (!show.songs.length || seen.has(show.artist_id)) return false;
       seen.add(show.artist_id);
       return true;
     });
   }, [shows]);
   const current = queue[index];
-  const player = usePlayback(source(current), next);
+  const song = current && (current.songs.find(item => item.id === choice) ?? current.songs[current.pick]);
+  const player = usePlayback(source(song), next);
   const ordered = useMemo(() => [...shows].sort((a, b) => a.show_date.localeCompare(b.show_date)
     || (a.start_time || "").localeCompare(b.start_time || "")), [shows]);
   useEffect(() => {
@@ -134,9 +172,14 @@ function Station({ shows, loading, openFilters, children }: {
     return () => observer.disconnect();
   }, []);
 
-  function play(i: number) {
+  function play(i: number, chosen = randomSong(queue[i])) {
     setIndex(i);
-    player.play(source(queue[i]));
+    setChoice(chosen.id);
+    player.play(source(chosen));
+  }
+  function playSong(show: Show, chosen: Song) {
+    if (chosen.id === song?.id) return player.toggle();
+    play(queue.findIndex(item => item.artist_id === show.artist_id), chosen);
   }
   function next() {
     const step = shuffle ? 1 + Math.floor(Math.random() * (queue.length - 1)) : 1;
@@ -160,8 +203,9 @@ function Station({ shows, loading, openFilters, children }: {
             </div>
             <div aria-live="polite">
               <h1><Link href={`/artist/${current.artist_id}`}>{current.artist_name}</Link></h1>
-              <p className="track-title">{current.sample_title === `${current.artist_name} sample tone` ? "Sample tone" : current.sample_title}</p>
+              <p className="track-title">{songTitle(song!, current.artist_name)}</p>
             </div>
+            {current.songs.length > 1 && <SongPicks show={current} active={song?.id} playing={player.playing} choose={item => playSong(current, item)} />}
             <div className="gig-links">
               {ordered.filter(show => show.artist_id === current.artist_id).map(show => (
                 <Link key={show.show_id} href={`/venue/${show.venue_id}`}>
@@ -202,16 +246,20 @@ function Station({ shows, loading, openFilters, children }: {
           return (
             <article className={`gig${selected && player.playing ? " live" : ""}`} key={show.show_id}>
               <CalendarTile date={show.show_date} />
-              <Link className="gig-artist row" href={`/artist/${show.artist_id}`}>
-                <Artwork name={show.artist_name} src={portrait(show)} />
-                <div><strong>{show.artist_name}</strong><span>{dateLabel(show.show_date, { weekday: "short" })} · {showTime(show.start_time)}</span></div>
-              </Link>
+              <div className="gig-artist">
+                <Link className="row" href={`/artist/${show.artist_id}`}>
+                  <Artwork name={show.artist_name} src={portrait(show)} />
+                  <div><strong>{show.artist_name}</strong><span>{dateLabel(show.show_date, { weekday: "short" })} · {showTime(show.start_time)}</span></div>
+                </Link>
+                {show.songs.length > 0 && <SongPicks show={show} active={selected ? song?.id : undefined} playing={player.playing}
+                  choose={item => playSong(show, item)} />}
+              </div>
               <Link className="room row" href={`/venue/${show.venue_id}`}>
                 {venueSrc ? <Artwork src={venueSrc} name={show.venue_name} /> : <MapPin />}
                 <div><strong>{show.venue_name}</strong><span>{show.address}</span></div>
               </Link>
               <span className="distance"><MapPin /> {show.distanceKm.toFixed(1)} km</span>
-              {source(show) ? (
+              {show.songs.length ? (
                 <PlayButton playing={selected && player.playing} label={show.artist_name}
                   onClick={() => selected ? player.toggle() : play(queue.findIndex(item => item.artist_id === show.artist_id))} />
               ) : <span className="muted">No audio</span>}

@@ -143,8 +143,22 @@ input[type=range] { cursor: pointer; accent-color: var(--ink); margin: 0; }
 .gig .date-tile { border-right: 1px solid var(--line); padding-right: 18px; }
 .gig a { justify-self: start; max-width: 100%; }
 .gig a span { display: block; color: var(--muted); font-size: 14px; }
+.gig-artist { min-width: 0; }
 .gig-artist strong { font-size: 19px; letter-spacing: -.02em; }
 .gig-artist .art { width: 58px; }
+.gig .song-picks { margin: 8px 0 0 72px; }
+.song-picks { display: flex; flex-wrap: wrap; gap: 6px; }
+.console .song-picks { margin-top: 12px; }
+.song-pick {
+  min-height: 30px; max-width: 100%; padding: 4px 12px 4px 9px; gap: 6px; font-size: 13px; font-weight: 550;
+  background: #fffaf3; color: var(--ink); border-color: var(--line);
+}
+.song-pick span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.song-pick svg.lucide { width: 13px; height: 13px; color: var(--accent); }
+.song-pick:hover, .song-pick.active { background: var(--tint); color: var(--rust); border-color: #e7b897; }
+.song-pick.active svg.lucide { color: var(--rust); }
+.console .song-pick { background: #fffaf380; border-color: #2e231629; }
+.console .song-pick:hover, .console .song-pick.active { background: #fffaf3; }
 .room .art { width: 40px; border-radius: 50%; }
 .distance { color: var(--muted); font-size: 14px; gap: 4px; }
 .gig .play { border-color: #d9d4c9; background: transparent; color: var(--ink); justify-self: end; }
@@ -236,6 +250,20 @@ fieldset { border: 0; min-width: 0; padding: 0; margin: 0; }
 .listen { border-top: 1px solid var(--line); padding-top: 14px; }
 .listen a { gap: 6px; width: fit-content; }
 .listen summary { cursor: pointer; color: var(--muted); margin-block: 8px; }
+.track.editable { grid-template-columns: auto minmax(120px, .7fr) 1.3fr auto auto; }
+.track-name { display: grid; justify-items: start; gap: 3px; min-width: 0; }
+.track-name strong { max-width: 100%; overflow-wrap: anywhere; }
+.top-tag { display: inline-flex; align-items: center; gap: 4px; color: var(--rust); font-size: 12px; font-weight: 650; letter-spacing: .04em; text-transform: uppercase; }
+.top-tag svg.lucide { width: 12px; height: 12px; }
+h2 .count { margin-left: 10px; color: var(--muted); font: 550 14px var(--font-sans), sans-serif; letter-spacing: 0; vertical-align: middle; }
+.date-row.editable { grid-template-columns: 54px 1fr auto auto; }
+.icon.delete { color: var(--muted); border-radius: 50%; }
+.icon.delete:hover { background: #ffeae0; color: #9b2a10; }
+.icon.delete svg { width: 19px; height: 19px; }
+.danger { background: #b3261e; }
+.danger:hover { background: #8c1d17; }
+.confirm-detail { font-weight: 600; overflow-wrap: anywhere; }
+.confirm-actions { justify-content: flex-end; }
 iframe { width: 100%; background: var(--paper); border: none; border-radius: 12px; }
 @media (max-width: 940px) {
   .deck { gap: 4%; grid-template-columns: 39% minmax(0, 1fr); padding: 28px 4%; min-height: 0; }
@@ -272,8 +300,10 @@ iframe { width: 100%; background: var(--paper); border: none; border-radius: 12p
   .gig { grid-template-columns: 40px minmax(0, 1fr) 52px; gap: 6px 12px; padding: 15px 12px; }
   .gig .date-tile { padding-right: 8px; grid-row: 1/4; }
   .gig .date-tile b { font-size: 22px; }
-  .gig-artist { grid-row: 1; gap: 10px; }
+  .gig-artist { grid-row: 1; }
+  .gig-artist a { gap: 10px; }
   .gig-artist .art { width: 44px; }
+  .gig .song-picks { margin: 6px 0 2px; }
   .gig-artist strong { font-size: 17px; }
   .gig .room { grid-column: 2; grid-row: 2; }
   .gig .room strong, .gig .room span, .distance { font-size: 13px; }
@@ -301,7 +331,10 @@ iframe { width: 100%; background: var(--paper); border: none; border-radius: 12p
   .studio button:not(.icon,.play), .studio .button { padding-inline: 12px; font-size: 14px; }
   .track { grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px 14px; }
   .track .timeline { grid-column: 1/-1; grid-row: 2; }
+  .track.editable { grid-template-columns: auto minmax(0, 1fr) auto auto; }
   .date-row { grid-template-columns: 38px minmax(0, 1fr); gap: 6px 12px; }
+  .date-row.editable { grid-template-columns: 38px minmax(0, 1fr) auto; }
+  .date-row.editable .delete { grid-column: 3; grid-row: 1 / span 2; }
   .when { grid-column: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
   .date-row p, .when { font-size: 13px; }
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import { Pause, Play, Volume2, VolumeX } from "lucide-react";
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 
 function clock(seconds: number) {
   return `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
@@ -130,14 +130,15 @@ export function PlayButton({ playing, onClick, label }: { playing: boolean; onCl
   );
 }
 
-export function Track({ title, src }: { title: string; src: string }) {
+export function Track({ title, src, tag, children }: { title: string; src: string; tag?: ReactNode; children?: ReactNode }) {
   const player = usePlayback(src);
   return (
-    <div className="track">
+    <div className={children ? "track editable" : "track"}>
       <PlayButton playing={player.playing} onClick={player.toggle} label={title} />
-      <strong>{title}</strong>
+      <div className="track-name"><strong>{title}</strong>{tag}</div>
       {player.timeline}
       {player.volume}
+      {children}
       {player.element}
     </div>
   );

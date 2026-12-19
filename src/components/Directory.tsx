@@ -127,7 +127,7 @@ export function Directory({ kind }: { kind: Kind }) {
             <p>{artist ? entry.bio || "No bio yet" : entry.address}</p>
             <div className="spread">
               <span className="row muted">
-                {artist ? <><Music />{entry.sampleCount} {entry.sampleCount === 1 ? "sample" : "samples"}</> :
+                {artist ? <><Music />{entry.sampleCount} {entry.sampleCount === 1 ? "song" : "songs"}</> :
                   <><MapPin />{entry.located ? "On the map" : "Unlocated"}</>}
               </span>
               <Link className="button outline" aria-label={`Edit ${entry.name}`} href={`/${kind}/${entry.id}?edit=1`}><Pencil />Edit</Link>
