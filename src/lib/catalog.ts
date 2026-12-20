@@ -8,6 +8,7 @@ import { colorPoster, directImageUrl, MAX_IMAGE_BYTES, sniffImage } from "./post
 import { toneWav } from "./wav";
 
 export const MAX_SONGS = 5;
+export const MAX_VENUE_PHOTOS = 12;
 
 const artistColumns = `id, name, name_key, bio, claimed_by, picture_url, (picture is not null) as has_upload`;
 const venueColumns = `id, name, name_key, address, lat, lng, geocode_label, claimed_by, picture_url, (picture is not null) as has_upload`;
@@ -240,7 +241,49 @@ export async function getVenue(id: string) {
      where s.venue_id = $1 order by s.show_date, s.start_time`,
     [id],
   );
-  return { venue, shows };
+  const photos = await sql<{ id: string; caption: string }>(
+    "select id, caption from venue_photos where venue_id = $1 order by created_at, id",
+    [id],
+  );
+  return { venue, shows, photos };
+}
+
+export async function addVenuePhoto(venueId: string, viewerSub: string, bytes: Uint8Array, caption: string) {
+  const venue = (await sql<VenueRow>(`select ${venueColumns} from venues where id = $1`, [venueId]))[0];
+  if (!venue) throw new CatalogError(404, "Venue not found.");
+  assertEditable(venue.claimed_by, viewerSub);
+  const count = await sql<{ count: string }>("select count(*)::text as count from venue_photos where venue_id = $1", [venueId]);
+  if (Number(count[0]?.count ?? 0) >= MAX_VENUE_PHOTOS) {
+    throw new CatalogError(400, `Each venue can have up to ${MAX_VENUE_PHOTOS} photos. Delete one to add another.`);
+  }
+  if (bytes.byteLength === 0 || bytes.byteLength > MAX_IMAGE_BYTES) throw new CatalogError(400, "Upload photos up to 2 MB each.");
+  const mime = sniffImage(bytes);
+  if (!mime) throw new CatalogError(400, "Upload JPEG, PNG, GIF, or WebP photos.");
+  const id = randomUUID();
+  await sql("insert into venue_photos (id, venue_id, image, mime, caption) values ($1, $2, $3, $4, $5)", [
+    id,
+    venueId,
+    Buffer.from(bytes),
+    mime,
+    cleanText(caption, 120),
+  ]);
+  return id;
+}
+
+export async function deleteVenuePhoto(venueId: string, photoId: string, viewerSub: string) {
+  const venue = (await sql<VenueRow>(`select ${venueColumns} from venues where id = $1`, [venueId]))[0];
+  if (!venue) throw new CatalogError(404, "Venue not found.");
+  assertEditable(venue.claimed_by, viewerSub);
+  const deleted = await sql("delete from venue_photos where id = $1 and venue_id = $2 returning id", [photoId, venueId]);
+  if (!deleted.length) throw new CatalogError(404, "Photo not found.");
+}
+
+export async function venuePhoto(venueId: string, photoId: string) {
+  const rows = await sql<{ mime: string; image: Buffer | Uint8Array }>(
+    "select mime, image from venue_photos where id = $1 and venue_id = $2",
+    [photoId, venueId],
+  );
+  return rows[0] ?? null;
 }
 
 function assertEditable(claimedBy: string | null, viewerSub: string) {

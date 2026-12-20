@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { Check, Link2, Upload } from "lucide-react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { Check, ImagePlus, Link2, Upload, X } from "lucide-react";
 import { Artwork, type Kind } from "./Shared";
 
 export type Profile = {
@@ -92,6 +92,94 @@ export function UploadForm({ image, update, current }: { image: boolean; update:
       )}
       {!image && <label className="row"><input type="checkbox" name="license" value="yes" required /> I have the right to let BITRadio stream this recording.</label>}
     </EditForm>
+  );
+}
+
+type Pending = { file: File; preview: string; caption: string };
+const PHOTO_BYTES = 2 * 1024 * 1024;
+
+export function PhotoForm({ room, upload, done }: {
+  room: number; upload: (data: FormData) => Promise<void>; done: () => Promise<void>;
+}) {
+  const [pending, setPending] = useState<Pending[]>([]);
+  const [drag, setDrag] = useState(false);
+  const [progress, setProgress] = useState("");
+  const [error, setError] = useState("");
+  const previews = useRef<string[]>([]);
+  useEffect(() => () => previews.current.forEach(url => URL.revokeObjectURL(url)), []);
+  function add(files: FileList | null) {
+    setError("");
+    const chosen = [...files ?? []].filter(file => file.type.startsWith("image/"));
+    const skipped = chosen.filter(file => file.size > PHOTO_BYTES).length;
+    const fits = chosen.filter(file => file.size <= PHOTO_BYTES).slice(0, room - pending.length);
+    const next = fits.map(file => {
+      const preview = URL.createObjectURL(file);
+      previews.current.push(preview);
+      return { file, preview, caption: "" };
+    });
+    setPending(items => [...items, ...next]);
+    if (skipped) setError(`${skipped} ${skipped === 1 ? "photo is" : "photos are"} over 2 MB and ${skipped === 1 ? "was" : "were"} skipped.`);
+    else if (chosen.length > fits.length) setError(`Only ${room} more ${room === 1 ? "photo fits" : "photos fit"} in this gallery.`);
+  }
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError("");
+    const queue = [...pending];
+    let sent = 0;
+    try {
+      for (const item of queue) {
+        setProgress(`Uploading ${sent + 1} of ${queue.length}…`);
+        const data = new FormData();
+        data.set("file", item.file);
+        data.set("caption", item.caption);
+        await upload(data);
+        sent += 1;
+      }
+      setPending([]);
+      await done();
+    } catch (err) {
+      setPending(queue.slice(sent));
+      setError(`${sent ? `${sent} uploaded. ` : ""}${err instanceof Error ? err.message : "Couldn’t upload this photo."}`);
+    } finally {
+      setProgress("");
+    }
+  }
+  const busy = Boolean(progress);
+  return (
+    <form className="stack" onSubmit={submit}>
+      <fieldset className="stack" disabled={busy}>
+        {pending.length < room && (
+          <label className={`drop${drag ? " dragging" : ""}`}
+            onDragOver={e => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)}
+            onDrop={e => { e.preventDefault(); setDrag(false); add(e.dataTransfer.files); }}>
+            <input type="file" multiple aria-label="Venue photos" accept="image/jpeg,image/png,image/webp,image/gif"
+              onChange={e => { add(e.target.files); e.target.value = ""; }} />
+            <ImagePlus /><strong>Choose photos or drop them here</strong>
+            <small>JPG, PNG, GIF or WebP · Up to 2 MB each · {room - pending.length} more allowed</small>
+          </label>
+        )}
+        {pending.length > 0 && (
+          <ul className="pending-photos">
+            {pending.map((item, i) => (
+              <li key={item.preview}>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={item.preview} alt="" />
+                <input aria-label={`Caption for ${item.file.name}`} placeholder="Caption (optional)" maxLength={120} value={item.caption}
+                  onChange={e => setPending(items => items.map((other, j) => j === i ? { ...other, caption: e.target.value } : other))} />
+                <button type="button" className="icon" aria-label={`Remove ${item.file.name}`}
+                  onClick={() => setPending(items => items.filter((_, j) => j !== i))}><X /></button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </fieldset>
+      {error && <p role="alert" className="error">{error}</p>}
+      <div className="row">
+        <button disabled={busy || !pending.length}>
+          {progress || (pending.length ? `Upload ${pending.length} ${pending.length === 1 ? "photo" : "photos"}` : "Upload photos")}
+        </button>
+      </div>
+    </form>
   );
 }
 

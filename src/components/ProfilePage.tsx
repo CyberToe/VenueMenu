@@ -1,11 +1,14 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ArrowLeft, ArrowUpRight, CalendarDays, Camera, Check, Clock3, Headphones, Link2, Music, Pencil, Plus, Star, Trash2, UserRound } from "lucide-react";
+import {
+  ArrowLeft, ArrowUpRight, CalendarDays, Camera, Check, ChevronLeft, ChevronRight, Clock3, Headphones, ImagePlus, Images,
+  Link2, Music, Pencil, Plus, Star, Trash2, UserRound,
+} from "lucide-react";
 import Link from "next/link";
 import { embedFor } from "@/lib/audio";
 import { Artwork, CalendarTile, dateLabel, isoDate, Modal, picture, SaveArtist, showTime, type Kind } from "./Shared";
-import { DetailsForm, LinkForm, platformName, ShowForm, TopSongsForm, UploadForm, type Profile, type Option, type Update } from "./EditorForms";
+import { DetailsForm, LinkForm, PhotoForm, platformName, ShowForm, TopSongsForm, UploadForm, type Profile, type Option, type Update } from "./EditorForms";
 import { Track } from "./Playback";
 
 type Schedule = {
@@ -15,17 +18,20 @@ type Schedule = {
 };
 type Recording = { id: string; title: string; source_url: string | null; top_rank: number | null };
 type ListenLink = { id: string; platform: string; url: string };
-type Data = { profile: Profile; shows: Schedule[]; samples: Recording[]; links: ListenLink[]; options: Option[] };
-type Dialog = "picture" | "samples" | "links" | "shows";
-type Removal = { path: string; label: string; detail: string };
+type Photo = { id: string; caption: string };
+type Data = { profile: Profile; shows: Schedule[]; samples: Recording[]; links: ListenLink[]; photos: Photo[]; options: Option[] };
+type Dialog = "picture" | "samples" | "links" | "shows" | "photos";
+type Removal = { path: string; label: string; detail: string; image?: string };
 type Remove = (removal: Removal) => void;
 const MAX_SONGS = 5;
-const titles = { picture: "Profile picture", samples: "Add song", links: "Add listen link", shows: "Add show" };
-const tabs = [
+const MAX_PHOTOS = 12;
+const titles = { picture: "Profile picture", samples: "Add song", links: "Add listen link", shows: "Add show", photos: "Add photos" };
+const tabs: { name: string; Icon: typeof UserRound; only?: Kind }[] = [
   { name: "Profile", Icon: UserRound },
-  { name: "Media", Icon: Headphones },
+  { name: "Media", Icon: Headphones, only: "artist" },
+  { name: "Photos", Icon: Images, only: "venue" },
   { name: "Shows", Icon: CalendarDays },
-] as const;
+];
 
 async function getData(kind: Kind, id: string, editing: boolean, signal?: AbortSignal): Promise<Data> {
   const other = kind === "artist" ? "venues" : "artists";
@@ -36,13 +42,80 @@ async function getData(kind: Kind, id: string, editing: boolean, signal?: AbortS
   const data = await response.json();
   if (!response.ok) throw new Error(data.error || `Couldn’t load ${kind}.`);
   return {
-    profile: data[kind], shows: data.shows, samples: data.samples ?? [], links: data.links ?? [],
+    profile: data[kind], shows: data.shows, samples: data.samples ?? [], links: data.links ?? [], photos: data.photos ?? [],
     options: options?.ok ? (await options.json())[other] : [],
   };
 }
 
 function DeleteButton({ label, onClick }: { label: string; onClick: () => void }) {
   return <button type="button" className="icon delete" aria-label={`Delete ${label}`} title="Delete" onClick={onClick}><Trash2 /></button>;
+}
+
+function Viewer({ photos, venue, src, start, close }: {
+  photos: Photo[]; venue: string; src: (photo: Photo) => string; start: number; close: () => void;
+}) {
+  const [index, setIndex] = useState(start);
+  const photo = photos[index];
+  const many = photos.length > 1;
+  const count = photos.length;
+  const step = (by: number) => setIndex(i => (i + by + count) % count);
+  useEffect(() => {
+    function key(event: KeyboardEvent) {
+      if (event.key === "ArrowLeft") setIndex(i => (i - 1 + count) % count);
+      if (event.key === "ArrowRight") setIndex(i => (i + 1) % count);
+    }
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [count]);
+  return (
+    <Modal title={photo.caption || venue} close={close}>
+      <div className="viewer">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={src(photo)} alt={photo.caption || `${venue} photo ${index + 1}`} />
+        {many && <div className="spread">
+          <button type="button" className="icon" aria-label="Previous photo" onClick={() => step(-1)}><ChevronLeft /></button>
+          <span aria-live="polite">{index + 1} of {photos.length}</span>
+          <button type="button" className="icon" aria-label="Next photo" onClick={() => step(1)}><ChevronRight /></button>
+        </div>}
+      </div>
+    </Modal>
+  );
+}
+
+function Gallery({ id, name, photos, editing, add, remove }: {
+  id: string; name: string; photos: Photo[]; editing: boolean; add: () => void; remove: Remove;
+}) {
+  const [open, setOpen] = useState<number>();
+  const src = (photo: Photo) => `/api/venues/${id}/photos/${photo.id}`;
+  const full = photos.length >= MAX_PHOTOS;
+  return (
+    <section className="panel stack">
+      <div className="spread">
+        <h2>Photos{editing && <span className="count">{photos.length} of {MAX_PHOTOS}</span>}</h2>
+        {editing && <button onClick={add} disabled={full}><ImagePlus />Add photos</button>}
+      </div>
+      {editing && <p>{full ? `You’ve reached the ${MAX_PHOTOS}-photo limit. Delete a photo to add another.` :
+        "Show off the room, the stage and the crowd. You can add several photos at once."}</p>}
+      {!photos.length && <p className="empty"><Images />No photos yet</p>}
+      {photos.length > 0 && (
+        <ul className="gallery">
+          {photos.map((photo, i) => (
+            <li key={photo.id}>
+              <button type="button" className="thumb" onClick={() => setOpen(i)}
+                aria-label={`Open ${photo.caption || `photo ${i + 1}`}`}>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={src(photo)} alt="" loading="lazy" />
+              </button>
+              {photo.caption && <p>{photo.caption}</p>}
+              {editing && <DeleteButton label={photo.caption || `photo ${i + 1}`}
+                onClick={() => remove({ path: `photos/${photo.id}`, label: "photo", detail: photo.caption, image: src(photo) })} />}
+            </li>
+          ))}
+        </ul>
+      )}
+      {open !== undefined && photos[open] && <Viewer photos={photos} venue={name} src={src} start={open} close={() => setOpen(undefined)} />}
+    </section>
+  );
 }
 
 function Dates({ shows, editing, add, remove }: { shows: Schedule[]; editing: boolean; add: () => void; remove: Remove }) {
@@ -166,14 +239,22 @@ export function ProfilePage({ id, kind, editing }: { id: string; kind: Kind; edi
     return () => controller.abort();
   }, [kind, id, editing]);
 
-  const update: Update = async (action, fields) => {
-    const multipart = action === "picture" || action === "samples";
+  async function send(action: string, fields?: FormData) {
+    const multipart = action === "picture" || action === "samples" || action === "photos";
     const response = await fetch(action ? `${api}/${action}` : api, {
       method: action ? "POST" : "PATCH",
       headers: multipart ? undefined : { "content-type": "application/json" },
       body: multipart ? fields : JSON.stringify(Object.fromEntries(fields || [])),
     });
-    if (!response.ok) throw new Error((await response.json()).error || "Couldn’t save your changes.");
+    if (!response.ok) throw new Error((await response.json().catch(() => ({}))).error || "Couldn’t save your changes.");
+  }
+  async function finishPhotos() {
+    setDialog(undefined);
+    setError("");
+    await reload();
+  }
+  const update: Update = async (action, fields) => {
+    await send(action, fields);
     setDialog(undefined);
     setError("");
     if (action === "picture") setVersion(Date.now());
@@ -220,6 +301,7 @@ export function ProfilePage({ id, kind, editing }: { id: string; kind: Kind; edi
   const edit = editing && profile.canEdit;
   const schedule = <Dates shows={data.shows} editing={edit} add={() => setDialog("shows")} remove={askRemoval} />;
   const media = <Media data={data} editing={edit} open={setDialog} remove={askRemoval} update={update} />;
+  const gallery = <Gallery id={id} name={profile.name} photos={data.photos} editing={edit} add={() => setDialog("photos")} remove={askRemoval} />;
 
   return (
     <main className="frame stack studio">
@@ -246,7 +328,7 @@ export function ProfilePage({ id, kind, editing }: { id: string; kind: Kind; edi
       {edit ? (
         <>
           <div className="tabs" role="group" aria-label="Editor sections">
-            {tabs.filter(item => artist || item.name !== "Media").map(({ Icon, name }) => (
+            {tabs.filter(item => !item.only || item.only === kind).map(({ Icon, name }) => (
               <button key={name} aria-pressed={tab === name} onClick={() => setTab(name)}><Icon />{name}</button>
             ))}
           </div>
@@ -264,24 +346,29 @@ export function ProfilePage({ id, kind, editing }: { id: string; kind: Kind; edi
             </div>
           </div>
           {tab === "Media" && media}
+          {tab === "Photos" && gallery}
           {tab === "Shows" && schedule}
         </>
       ) : (
         <>
           {schedule}
           {artist && (data.samples.length || data.links.length) ? media : null}
+          {!artist && data.photos.length > 0 && gallery}
         </>
       )}
       {dialog && (
         <Modal title={titles[dialog]} close={() => setDialog(undefined)}>
-          {dialog === "links" ? <LinkForm update={update} /> :
+          {dialog === "photos" ? <PhotoForm room={MAX_PHOTOS - data.photos.length} upload={data => send("photos", data)} done={finishPhotos} /> :
+            dialog === "links" ? <LinkForm update={update} /> :
             dialog === "shows" ? <ShowForm kind={kind} options={data.options} update={update} /> :
             <UploadForm image={dialog === "picture"} current={portrait} update={update} />}
         </Modal>
       )}
       {removal && (
         <Modal title={`Delete ${removal.label}?`} close={() => { if (!deleting) setRemoval(undefined); }}>
-          <p className="confirm-detail">{removal.detail}</p>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          {removal.image && <img className="confirm-image" src={removal.image} alt="" />}
+          {removal.detail && <p className="confirm-detail">{removal.detail}</p>}
           <p>This can’t be undone.{removal.label === "show" && " The show will also disappear from the other page and the radio."}</p>
           {removeError && <p role="alert" className="error">{removeError}</p>}
           <div className="row confirm-actions">

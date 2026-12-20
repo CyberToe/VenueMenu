@@ -193,6 +193,22 @@ fieldset { border: 0; min-width: 0; padding: 0; margin: 0; }
 .drop:hover, .dragging { border-color: var(--accent); background: var(--tint); }
 .drop input { position: absolute; width: 100%; height: 100%; inset: 0; opacity: 0; cursor: pointer; }
 .preview { width: 126px; border-radius: 50%; justify-self: center; }
+.gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 14px; padding: 0; margin: 0; list-style: none; }
+.gallery li { position: relative; display: grid; gap: 6px; min-width: 0; }
+.gallery p { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+.thumb { display: block; width: 100%; aspect-ratio: 4 / 3; padding: 0; overflow: hidden; border-radius: 14px; background: var(--paper); border: 1px solid var(--line); }
+.thumb:hover { background: var(--paper); }
+.thumb img { width: 100%; height: 100%; object-fit: cover; transition: transform .25s; }
+.thumb:hover img { transform: scale(1.04); }
+.gallery .delete { position: absolute; top: 8px; right: 8px; width: 36px; min-height: 36px; background: #fffaf3e6; box-shadow: var(--shadow); }
+.pending-photos { display: grid; gap: 10px; padding: 0; margin: 0; list-style: none; max-height: 46dvh; overflow-y: auto; }
+.pending-photos li { display: grid; grid-template-columns: 64px 1fr auto; gap: 12px; align-items: center; }
+.pending-photos img { width: 64px; aspect-ratio: 1; object-fit: cover; border-radius: 10px; }
+dialog:has(.viewer) { width: min(980px, 94vw); }
+.viewer { display: grid; gap: 12px; }
+.viewer img { width: 100%; max-height: 70dvh; object-fit: contain; border-radius: 12px; background: #1d1813; }
+.viewer span { color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums; }
+.confirm-image { width: 100%; max-height: 220px; object-fit: cover; border-radius: 12px; }
 .similar { background: var(--paper); padding: 16px; border-radius: 14px; gap: 10px; }
 .similar a, .listen a { font-weight: 550; color: var(--rust); }
 
@@ -326,9 +342,10 @@ iframe { width: 100%; background: var(--paper); border: none; border-radius: 12p
   .portrait-panel h2 { width: 100%; }
   .portrait-panel .art { width: 86px; }
   .tabs { justify-content: space-around; gap: 0; }
+  .gallery { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .tabs button { font-size: 15px; gap: 5px; padding-bottom: 7px; }
   .studio h2 { font-size: 23px; }
-  .studio button:not(.icon,.play), .studio .button { padding-inline: 12px; font-size: 14px; }
+  .studio button:not(.icon,.play,.thumb), .studio .button { padding-inline: 12px; font-size: 14px; }
   .track { grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px 14px; }
   .track .timeline { grid-column: 1/-1; grid-row: 2; }
   .track.editable { grid-template-columns: auto minmax(0, 1fr) auto auto; }
